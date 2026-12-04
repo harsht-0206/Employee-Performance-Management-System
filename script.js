@@ -32,7 +32,7 @@ let performanceChart, distributionChart, departmentChart, toastTimer;
 const $ = id => document.getElementById(id);
 const safe = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function load(key, fallback){try{const v=localStorage.getItem(key);return v?JSON.parse(v):structuredClone(fallback)}catch{return structuredClone(fallback)}}
-function persist(){localStorage.setItem("performlyEmployees",JSON.stringify(employees));localStorage.setItem("performlyGoals",JSON.stringify(goals));localStorage.setItem("performlyReviews",JSON.stringify(reviews))}
+function persist(){try{localStorage.setItem("performlyEmployees",JSON.stringify(employees));localStorage.setItem("performlyGoals",JSON.stringify(goals));localStorage.setItem("performlyReviews",JSON.stringify(reviews))}catch{showToast("Changes could not be saved in this browser")}}
 function initials(name){return name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase()}
 function statusFor(score){return score>=90?"Excellent":score>=75?"Good":"Needs support"}
 function statusClass(score){return score>=90?"status-excellent":score>=75?"status-good":"status-support"}
@@ -42,10 +42,19 @@ function icons(){if(window.lucide)lucide.createIcons()}
 function avgScore(){return employees.length?employees.reduce((s,e)=>s+Number(e.score),0)/employees.length:0}
 function updateStats(){
  const avg=avgScore(), high=employees.filter(e=>e.score>=90).length, good=employees.filter(e=>e.score>=75&&e.score<90).length, support=employees.filter(e=>e.score<75).length;
+ const goalProgress=goals.length?Math.round(goals.reduce((sum,g)=>sum+Number(g.progress||0),0)/goals.length):0, completedReviews=reviews.filter(r=>r.status==="Completed").length, pending=reviews.length-completedReviews;
  $("totalEmployees").textContent=String(employees.length).padStart(2,"0");$("employeeNavCount").textContent=employees.length;
  $("avgPerformance").textContent=avg.toFixed(1);$("avgProgress").style.width=Math.min(avg,100)+"%";
  $("highPerformers").textContent=high;$("excellentCount").textContent=high;$("goodCount").textContent=good;$("supportCount").textContent=support;
- $("pendingReviews").textContent=String(reviews.filter(r=>r.status==="Pending").length).padStart(2,"0");
+ $("pendingReviews").textContent=String(pending).padStart(2,"0");
+ $("goalCompletion").textContent=goalProgress;document.querySelector(".green-line span").style.width=goalProgress+"%";
+ document.querySelector(".review-summary-card:nth-child(2) strong").textContent=`${completedReviews} of ${reviews.length}`;
+ document.querySelector(".review-summary-card:nth-child(3) strong").textContent=`${pending} reviews`;
+ document.querySelector(".report-cards .report-card:nth-child(3) strong").textContent=new Set(employees.map(e=>e.department)).size;
+ const goalCopy=document.querySelector(".goal-highlight p"), goalProgressBar=document.querySelector(".goal-progress span"), goalFoot=document.querySelector(".goal-highlight small");
+ if(goalCopy)goalCopy.textContent=`Your team has completed ${goalProgress}% of goals this quarter. Keep the momentum going.`;
+ if(goalProgressBar)goalProgressBar.style.width=goalProgress+"%";
+ if(goalFoot)goalFoot.innerHTML=`${goalProgress}% completed <b>·</b> ${100-goalProgress}% in progress`;
  $("reportAvg").innerHTML=avg.toFixed(1)+"<span>/100</span>";$("reportHigh").textContent=high;
 }
 function renderTopPerformers(){
@@ -74,7 +83,7 @@ function renderReviews(){
 }
 function renderGoals(){
  $("goalList").innerHTML=goals.map(g=>`<article class="goal-item"><div class="goal-item-head"><div><h3>${safe(g.title)}</h3><p>${safe(g.department)} · ${safe(g.owner||g.department+" team")}</p></div><div class="goal-percent">${g.progress}%</div></div><div class="card-progress"><span style="width:${g.progress}%"></span></div><div class="goal-item-foot"><span><i data-lucide="calendar" style="width:11px;vertical-align:middle"></i> Due ${safe(g.due||"To be decided")}</span><span>${g.progress>=100?"Completed":g.progress>=70?"On track":"In progress"}</span></div></article>`).join("")||'<div class="empty-state">No goals yet. Add your first team goal.</div>';
- $("activeGoals").textContent=goals.filter(g=>g.progress<100).length;icons();
+ $("activeGoals").textContent=goals.filter(g=>g.progress<100).length;document.querySelector(".goal-stat:nth-child(3) strong").textContent=goals.filter(g=>g.progress>=100).length;icons();
 }
 function renderReports(){
  $("reportsBody").innerHTML=[...employees].sort((a,b)=>b.score-a.score).map(e=>`<tr><td><div class="employee-cell"><div class="avatar ${safe(e.color||avatarClass(e.id))}">${safe(e.initials||initials(e.name))}</div><div><strong>${safe(e.name)}</strong><small>${safe(e.email)}</small></div></div></td><td>${safe(e.department)}</td><td>${safe(e.role)}</td><td><strong>${e.score}/100</strong></td><td>${e.goals}%</td></tr>`).join("");
@@ -141,15 +150,15 @@ $("employeeSearch").addEventListener("input",renderEmployees);$("departmentFilte
 $("globalSearch").addEventListener("input",()=>{const value=$("globalSearch").value;if(value){showPage("employees");$("employeeSearch").value=value;renderEmployees()}else{$("employeeSearch").value="";renderEmployees()}});
 $("chartRange").addEventListener("change",updateCharts);
 $("exportBtn").addEventListener("click",exportCSV);$("reportsExportBtn").addEventListener("click",exportCSV);
-$("reviewNoticeBtn").addEventListener("click",()=>showPage("reviews"));$("dismissNotice").addEventListener("click",()=>$("dismissNotice").parentElement.remove());
+$("reviewNoticeBtn").addEventListener("click",()=>showPage("reviews"));$("dismissNotice").addEventListener("click",()=>{$("dismissNotice").parentElement.style.display="none";localStorage.setItem("performlyShowNotice","false");$("announcementSetting").checked=false});
 $("notificationBtn").addEventListener("click",()=>showToast(`${reviews.filter(r=>r.status==="Pending").length} performance reviews are pending`));
 $("tipsBtn").addEventListener("click",()=>showToast("Tip: give feedback that is timely, specific and actionable."));
 $("newReviewBtn").addEventListener("click",()=>{const pending=reviews.find(r=>r.status==="Pending");if(pending){showPage("reviews");showToast("Select “Mark complete” to finish a pending review")}else showToast("All reviews are completed!")});
 $("addGoalBtn").addEventListener("click",()=>{ $("goalModalTitle").textContent="Add a goal"; openModal("goalModal"); });
 $("goalForm").addEventListener("submit",e=>{e.preventDefault();const id=Math.max(0,...goals.map(g=>g.id))+1;goals.push({id,title:$("goalTitle").value.trim(),department:$("goalDepartment").value,progress:Number($("goalProgressInput").value),owner:$("goalDepartment").value+" team",due:"To be decided"});persist();renderGoals();closeModal("goalModal");$("goalForm").reset();showToast("Goal added successfully")});
-$("saveSettingsBtn").addEventListener("click",()=>{localStorage.setItem("performlyShowNotice",$("announcementSetting").checked);document.body.classList.toggle("compact-cards",$("compactSetting").checked);localStorage.setItem("performlyCompact",$("compactSetting").checked);showToast("Preferences saved")});
+$("saveSettingsBtn").addEventListener("click",()=>{const showNotice=$("announcementSetting").checked;localStorage.setItem("performlyShowNotice",showNotice);document.querySelector(".notice-strip").style.display=showNotice?"flex":"none";document.body.classList.toggle("compact-cards",$("compactSetting").checked);localStorage.setItem("performlyCompact",$("compactSetting").checked);showToast("Preferences saved")});
 $("resetDataBtn").addEventListener("click",()=>{if(confirm("Reset all demo changes and restore the original sample data?")){employees=structuredClone(initialEmployees);goals=structuredClone(initialGoals);reviews=structuredClone(initialReviews);persist();refresh();showToast("Demo data restored")}});
-if(localStorage.getItem("performlyShowNotice")==="false")document.querySelector(".notice-strip").remove();
+if(localStorage.getItem("performlyShowNotice")==="false")document.querySelector(".notice-strip").style.display="none";
 $("announcementSetting").checked=localStorage.getItem("performlyShowNotice")!=="false";
 $("compactSetting").checked=localStorage.getItem("performlyCompact")==="true";document.body.classList.toggle("compact-cards",$("compactSetting").checked);
 initCharts();refresh();icons();
